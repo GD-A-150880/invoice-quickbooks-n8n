@@ -1,0 +1,371 @@
+{
+  "name": "2. QuickBooks: create Bill",
+  "nodes": [
+    {
+      "id": "b1",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "b2",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "realmId",
+              "value": "PASTE_SANDBOX_COMPANY_ID",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "baseUrl",
+              "value": "=https://sandbox-quickbooks.api.intuit.com/v3/company/{{ $json.realmId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "b3",
+      "name": "Find vendor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').item.json.baseUrl }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            },
+            {
+              "name": "query",
+              "value": "=select * from Vendor where DisplayName = '{{ $('When called by another workflow').item.json.vendor_name.replace(/'/g, \"\\\\'\") }}'"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b4",
+      "name": "Vendor exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "i1",
+              "leftValue": "={{ $json.QueryResponse?.Vendor?.length ?? 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b5",
+      "name": "Create vendor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.baseUrl }}/vendor",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({ DisplayName: $('When called by another workflow').item.json.vendor_name }, $('When called by another workflow').item.json.vendor_email ? { PrimaryEmailAddr: { Address: $('When called by another workflow').item.json.vendor_email } } : {})) }}"
+      }
+    },
+    {
+      "id": "b6",
+      "name": "Vendor ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "v1",
+              "name": "vendorId",
+              "value": "={{ $json.QueryResponse?.Vendor?.[0]?.Id ?? $json.Vendor.Id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7",
+      "name": "Find expense account",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').item.json.baseUrl }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            },
+            {
+              "name": "query",
+              "value": "select * from Account where AccountType = 'Expense' and Active = true maxresults 1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b8",
+      "name": "Build Bill",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Turn the invoice the AI read into a QuickBooks Bill.\nconst inv = $('When called by another workflow').item.json;\nconst vendorId = $('Vendor ID').item.json.vendorId;\nconst account = $json.QueryResponse?.Account?.[0];\nif (!account) throw new Error('No active Expense account found in QuickBooks');\n\nconst line = (amount, description) => ({\n  DetailType: 'AccountBasedExpenseLineDetail',\n  Amount: Math.round(amount * 100) / 100,\n  Description: description,\n  AccountBasedExpenseLineDetail: { AccountRef: { value: account.Id } },\n});\n\nconst lines = (inv.line_items || []).map(l =>\n  line(l.amount, `${l.description} (${l.quantity} x ${l.unit_price})`));\n// ponytail: tax goes on its own expense line so the Bill total matches the invoice; use QuickBooks tax codes if the books need tax tracked separately\nif (inv.tax) lines.push(line(inv.tax, 'Tax'));\n\nconst bill = {\n  VendorRef: { value: vendorId },\n  DocNumber: inv.invoice_number,\n  TxnDate: inv.invoice_date,\n  Line: lines,\n  PrivateNote: `From AI Invoice Processor, record ${inv.id}`,\n};\nif (inv.due_date) bill.DueDate = inv.due_date;\nreturn [{ json: { bill } }];"
+      }
+    },
+    {
+      "id": "b9",
+      "name": "Create Bill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.baseUrl }}/bill",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.bill) }}"
+      }
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Find vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find vendor": {
+      "main": [
+        [
+          {
+            "node": "Vendor exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor exists?": {
+      "main": [
+        [
+          {
+            "node": "Vendor ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create vendor": {
+      "main": [
+        [
+          {
+            "node": "Vendor ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor ID": {
+      "main": [
+        [
+          {
+            "node": "Find expense account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find expense account": {
+      "main": [
+        [
+          {
+            "node": "Build Bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Bill": {
+      "main": [
+        [
+          {
+            "node": "Create Bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
