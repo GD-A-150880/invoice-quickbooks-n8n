@@ -1,0 +1,105 @@
+{
+  "name": "1. Email invoice to AI Invoice Processor",
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "to:hishamakram59+qb@gmail.com has:attachment"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      }
+    },
+    {
+      "id": "a2",
+      "name": "One item per attachment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One email can have several attachments. Make one item per invoice file.\nconst out = [];\nfor (const item of $input.all()) {\n  const sender = item.json.from?.value?.[0]?.address || '';\n  for (const bin of Object.values(item.binary || {})) {\n    if (!/\\.(pdf|png|jpe?g)$/i.test(bin.fileName || '')) continue; // skip logos, signatures, .docx\n    out.push({\n      json: { sender, subject: item.json.subject || '', fileName: bin.fileName },\n      binary: { file: bin },\n    });\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "a3",
+      "name": "Send to Invoice Processor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://34xci3v4vxb57bdbxmj3sxqhmy0sanxo.lambda-url.eu-north-1.on.aws/api/intake",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            },
+            {
+              "name": "sender",
+              "value": "={{ $json.sender }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "One item per attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per attachment": {
+      "main": [
+        [
+          {
+            "node": "Send to Invoice Processor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
